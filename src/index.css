@@ -1,0 +1,40 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    @apply scroll-smooth antialiased;
+  }
+  body {
+    @apply min-h-screen bg-cream-100 font-sans text-neutral-900 dark:bg-surface-dark dark:text-cream-50;
+  }
+}
+
+/* Seamless L→R marquee: duplicated row; reverse so motion reads left → right */
+@keyframes dm-marquee-scroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@layer components {
+  .dm-marquee-track {
+    display: flex;
+    flex-wrap: nowrap;
+    width: max-content;
+    will-change: transform;
+    animation: dm-marquee-scroll 32s linear infinite reverse;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dm-marquee-track {
+      animation-duration: 160s;
+    }
+  }
+}

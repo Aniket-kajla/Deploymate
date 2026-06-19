@@ -1,0 +1,1 @@
+import http from 'node:http'; const port = process.env.PORT || 3000; http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ ok: true, name: 'smoke-api', url: req.url })); }).listen(port);

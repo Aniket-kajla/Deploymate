@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Custom cursor demo — mint glow + trail</title>
+    <style>
+      /* ------------------------------------------------------------------
+         BASE PAGE STYLES (demo content only)
+         ------------------------------------------------------------------ */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        /* Hide the default OS cursor everywhere on this page */
+        cursor: none;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        color: #0f172a;
+        background: linear-gradient(145deg, #fff8e7 0%, #e8ffe8 45%, #f5f0ff 100%);
+        cursor: none;
+        overflow-x: hidden;
+      }
+
+      /* Interactive elements: still no system cursor (custom handles look) */
+      a,
+      button,
+      [role='button'],
+      input[type='submit'],
+      label {
+        cursor: none;
+      }
+
+      .wrap {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 48px 24px 120px;
+      }
+
+      h1 {
+        font-size: clamp(1.75rem, 4vw, 2.25rem);
+        margin: 0 0 12px;
+      }
+
+      p {
+        line-height: 1.6;
+        color: #334155;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 28px;
+      }
+
+      .btn {
+        appearance: none;
+        border: 0;
+        border-radius: 12px;
+        padding: 12px 20px;
+        font-weight: 700;
+        font-size: 0.95rem;
+        background: #111827;
+        color: #f8fafc;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+      }
+
+      .btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+      }
+
+      .btn-mint {
+        background: linear-gradient(135deg, #80ef80, #4ade80);
+        color: #052e16;
+      }
+
+      .link {
+        color: #047857;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      .card {
+        margin-top: 32px;
+        padding: 20px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        box-shadow: 0 12px 40px rgba(15, 23, 42, 0.08);
+      }
+
+      /* ------------------------------------------------------------------
+         CUSTOM CURSOR (main ring)
+         - 24px circle (within your 20–30px range)
+         - Mint / #00ff99 glow
+         - mix-blend-mode merges with page (try screen vs difference)
+         ------------------------------------------------------------------ */
+      #cursor {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        pointer-events: none;
+        z-index: 99999;
+        will-change: transform, width, height, box-shadow, border-color, opacity;
+
+        border: 2px solid rgba(0, 255, 153, 0.92);
+        background: radial-gradient(
+          circle at 30% 30%,
+          rgba(255, 255, 255, 0.55),
+          rgba(0, 255, 153, 0.12) 45%,
+          rgba(0, 255, 153, 0.05) 70%
+        );
+
+        /* "Merge" with background — feels interactive on light + dark areas
+           Tip: swap to `difference` for a stronger, more graphic blend. */
+        mix-blend-mode: screen;
+
+        box-shadow:
+          0 0 10px 2px rgba(0, 255, 153, 0.55),
+          0 0 28px 6px rgba(128, 239, 128, 0.35),
+          0 0 48px 10px rgba(0, 255, 153, 0.12);
+
+        /* JS sets translate3d(x,y,0) then center on the pointer */
+        transform: translate3d(0, 0, 0) translate(-50%, -50%);
+        opacity: 0; /* fades in once JS starts */
+        transition:
+          width 0.25s ease,
+          height 0.25s ease,
+          border-color 0.25s ease,
+          box-shadow 0.25s ease,
+          opacity 0.35s ease;
+      }
+
+      /* Hovering clickable targets: grow + brighter glow (size only — centering stays the same) */
+      #cursor.is-hover {
+        width: 34px;
+        height: 34px;
+        border-color: rgba(0, 255, 153, 1);
+        box-shadow:
+          0 0 14px 4px rgba(0, 255, 153, 0.85),
+          0 0 40px 12px rgba(128, 239, 128, 0.55),
+          0 0 72px 18px rgba(0, 255, 153, 0.22);
+      }
+
+      /* ------------------------------------------------------------------
+         TRAIL DOTS (small fading echoes behind the cursor)
+         ------------------------------------------------------------------ */
+      #trail {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 99998;
+      }
+
+      .trail-dot {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        pointer-events: none;
+        background: rgba(0, 255, 153, 0.55);
+        mix-blend-mode: screen;
+        box-shadow: 0 0 12px 2px rgba(0, 255, 153, 0.35);
+        opacity: 0;
+        transform: translate3d(0, 0, 0) translate(-50%, -50%) scale(0.6);
+        will-change: transform, opacity;
+      }
+
+      /* Respect users who prefer reduced motion */
+      @media (prefers-reduced-motion: reduce) {
+        #cursor,
+        .trail-dot {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Demo content -->
+    <div class="wrap">
+      <h1>Custom cursor playground</h1>
+      <p>
+        Move your mouse around. The mint ring follows with a smooth delay (lerp). Hover the buttons and links — the
+        cursor grows and the glow intensifies. Trail dots fade behind for a light motion echo.
+      </p>
+      <div class="row">
+        <button class="btn btn-mint" type="button">Primary action</button>
+        <button class="btn" type="button">Secondary</button>
+        <a class="link" href="#demo">Example link</a>
+      </div>
+      <div class="card" id="demo">
+        <p style="margin: 0">
+          <strong>Tip:</strong> Open this file via your dev server (e.g. Vite:
+          <code>http://localhost:5173/custom-cursor-demo.html</code>) so assets behave like a real site. To use on
+          another page, copy the <code>#cursor</code>, <code>#trail</code>, HTML block and the JavaScript below.
+        </p>
+      </div>
+    </div>
+
+    <!-- Custom cursor + trail container (JS positions these) -->
+    <div id="cursor" aria-hidden="true"></div>
+    <div id="trail" aria-hidden="true"></div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        /**
+         * CONFIG — tweak sizes, colors, and feel without hunting through logic
+         */
+        const CONFIG = {
+          // Main cursor base size (px) — within 20–30px request
+          baseSize: 24,
+          // Expanded size when hovering links / buttons
+          hoverSize: 34,
+          // Lerp factor each frame (0–1). Lower = more lag / smoother trail; higher = snappier
+          followLerp: 0.18,
+          // Trail: number of dots + spawn interval (ms)
+          trailCount: 10,
+          trailSpawnMs: 28,
+        };
+
+        const cursorEl = document.getElementById('cursor');
+        const trailRoot = document.getElementById('trail');
+
+        /** Real mouse position (updated instantly on mousemove) */
+        let mouseX = window.innerWidth / 2;
+        let mouseY = window.innerHeight / 2;
+
+        /** Smoothed cursor position (lerped toward mouse each frame) */
+        let curX = mouseX;
+        let curY = mouseY;
+
+        /** Whether pointer is over an interactive target */
+        let hoveringInteractive = false;
+
+        /** Trail: pool of dot elements + spawn timer */
+        const trailDots = [];
+        let trailAcc = 0;
+        let lastTs = 0;
+
+        /* ---------------------------
+           BUILD TRAIL DOT POOL
+           --------------------------- */
+        for (let i = 0; i < CONFIG.trailCount; i += 1) {
+          const d = document.createElement('div');
+          d.className = 'trail-dot';
+          trailRoot.appendChild(d);
+          trailDots.push({ el: d, x: mouseX, y: mouseY, life: 0 });
+        }
+
+        /* ---------------------------
+           HELPERS
+           --------------------------- */
+        const lerp = (a, b, t) => a + (b - a) * t;
+
+        /** Linear remap */
+        const clamp01 = (n) => Math.min(1, Math.max(0, n));
+
+        function setCursorTransform(x, y) {
+          // GPU-friendly: position + center on pointer (no layout thrash)
+          cursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+        }
+
+        function updateCursorSizeCss() {
+          const size = hoveringInteractive ? CONFIG.hoverSize : CONFIG.baseSize;
+          cursorEl.style.width = `${size}px`;
+          cursorEl.style.height = `${size}px`;
+        }
+
+        /* ---------------------------
+           INTERACTIVITY DETECTION
+           Uses :hover-capable selectors; also listens enter/leave on common targets
+           --------------------------- */
+        const interactiveSelector =
+          'a, button, [role="button"], input[type="submit"], input[type="button"], .btn, .link, label[for]';
+
+        function refreshHoverTarget(x, y) {
+          // Temporarily hide cursor + trail so elementFromPoint hits real page content
+          cursorEl.style.visibility = 'hidden';
+          trailRoot.style.visibility = 'hidden';
+          const el = document.elementFromPoint(x, y);
+          trailRoot.style.visibility = '';
+          cursorEl.style.visibility = '';
+
+          if (!el || el === cursorEl || trailRoot.contains(el)) {
+            hoveringInteractive = false;
+            cursorEl.classList.remove('is-hover');
+            return;
+          }
+          const interactive = el.closest(interactiveSelector);
+          hoveringInteractive = Boolean(interactive);
+          cursorEl.classList.toggle('is-hover', hoveringInteractive);
+        }
+
+        /* ---------------------------
+           POINTER EVENTS
+           --------------------------- */
+        window.addEventListener(
+          'mousemove',
+          (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            refreshHoverTarget(mouseX, mouseY);
+          },
+          { passive: true }
+        );
+
+        // When leaving the window, tuck cursor away (optional polish)
+        document.addEventListener('mouseleave', () => {
+          hoveringInteractive = false;
+          cursorEl.classList.remove('is-hover');
+        });
+
+        /* ---------------------------
+           TRAIL UPDATE — fading echo behind smoothed position
+           --------------------------- */
+        function spawnTrailDot(x, y) {
+          // Reuse dots: find lowest life dot and reset at position
+          let idx = 0;
+          let minLife = trailDots[0].life;
+          for (let i = 1; i < trailDots.length; i += 1) {
+            if (trailDots[i].life < minLife) {
+              minLife = trailDots[i].life;
+              idx = i;
+            }
+          }
+          const dot = trailDots[idx];
+          dot.x = x;
+          dot.y = y;
+          dot.life = 1;
+          dot.el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(0.75)`;
+          dot.el.style.opacity = '0.65';
+        }
+
+        function stepTrail(dt) {
+          trailAcc += dt;
+          while (trailAcc >= CONFIG.trailSpawnMs) {
+            trailAcc -= CONFIG.trailSpawnMs;
+            spawnTrailDot(curX, curY);
+          }
+
+          for (const dot of trailDots) {
+            if (dot.life <= 0) continue;
+            // Decay life — controls fade speed
+            dot.life = Math.max(0, dot.life - dt * 0.0011);
+            const o = dot.life * 0.55;
+            const s = 0.35 + dot.life * 0.55;
+            dot.el.style.opacity = String(o);
+            dot.el.style.transform = `translate3d(${dot.x}px, ${dot.y}px, 0) translate(-50%, -50%) scale(${s})`;
+          }
+        }
+
+        /* ---------------------------
+           MAIN LOOP — requestAnimationFrame
+           --------------------------- */
+        function frame(ts) {
+          if (!lastTs) lastTs = ts;
+          const dt = Math.min(48, ts - lastTs);
+          lastTs = ts;
+
+          // Smooth follow (lerp) toward real mouse
+          curX = lerp(curX, mouseX, CONFIG.followLerp);
+          curY = lerp(curY, mouseY, CONFIG.followLerp);
+
+          setCursorTransform(curX, curY);
+          updateCursorSizeCss();
+
+          stepTrail(dt);
+
+          requestAnimationFrame(frame);
+        }
+
+        // Fade cursor in once JS is running
+        requestAnimationFrame(() => {
+          cursorEl.style.opacity = '1';
+        });
+
+        // Kick off loop
+        requestAnimationFrame(frame);
+
+        /* ---------------------------
+           RESPONSIVE / ACCESSIBILITY
+           - If user resizes, keep positions sane
+           - Respect reduced motion: simplify trail + faster lerp
+           --------------------------- */
+        window.addEventListener('resize', () => {
+          mouseX = clamp01(mouseX / window.innerWidth) * window.innerWidth;
+          mouseY = clamp01(mouseY / window.innerHeight) * window.innerHeight;
+        });
+
+        const mqReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+        function applyReduceMotion() {
+          if (mqReduce.matches) {
+            CONFIG.followLerp = 0.45;
+            CONFIG.trailSpawnMs = 99999; /* effectively off */
+            trailRoot.style.display = 'none';
+          } else {
+            CONFIG.followLerp = 0.18;
+            CONFIG.trailSpawnMs = 28;
+            trailRoot.style.display = '';
+          }
+        }
+        applyReduceMotion();
+        mqReduce.addEventListener?.('change', applyReduceMotion);
+      })();
+    </script>
+  </body>
+</html>
