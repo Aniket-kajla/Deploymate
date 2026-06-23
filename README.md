@@ -201,3 +201,4 @@ The API (`server/`) runs on Node with npm available for builds. GitHub repos are
 ## License
 
 Private / educational use.
+# Deploymate-one-click-deployment
