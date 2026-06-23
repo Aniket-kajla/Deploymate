@@ -39,10 +39,10 @@ http.interceptors.response.use(
       error.response?.data?.message ||
       error.response?.data?.error ||
       (error.response?.status === 500
-        ? 'Server error — ensure the API is running (npm run dev:full or npm run demo on EC2)'
+        ? 'Server error — ensure the backend is running (cd backend && npm run dev)'
         : null) ||
       (error.code === 'ERR_NETWORK' || !error.response
-        ? 'Cannot reach API server. Run npm run dev:full locally, or npm run demo on EC2.'
+        ? 'Cannot reach API server. Start the backend: cd backend && npm run dev'
         : null) ||
       error.message ||
       'Request failed';

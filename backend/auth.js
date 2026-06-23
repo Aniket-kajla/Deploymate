@@ -4,7 +4,7 @@ import { JWT_SECRET } from './config.js';
 import { readDb } from './store.js';
 
 export function signUser(user) {
-  return jwt.sign({ sub: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign({ sub: user.id, email: user.email }, JWT_SECRET, { expiresIn: '30d' });
 }
 
 export function publicUser(user) {

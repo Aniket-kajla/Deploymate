@@ -33,13 +33,17 @@ app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', async (_req, res) => {
-  const github = await checkGithubConnectivity();
-  res.json({
-    ok: true,
-    name: 'Deploymate API',
-    github: github.ok ? 'reachable' : 'unreachable',
-    githubError: github.error || null,
-  });
+  try {
+    const github = await checkGithubConnectivity();
+    res.json({
+      ok: true,
+      name: 'Deploymate API',
+      github: github.ok ? 'reachable' : 'unreachable',
+      githubError: github.error || null,
+    });
+  } catch (error) {
+    res.json({ ok: true, name: 'Deploymate API', github: 'unknown', githubError: error.message });
+  }
 });
 
 app.post('/api/auth/signup', async (req, res, next) => {
@@ -85,12 +89,16 @@ app.post('/api/auth/login', async (req, res, next) => {
   }
 });
 
-app.get('/api/deployments', requireAuth, async (req, res) => {
-  const db = await readDb();
-  const deployments = db.deployments
-    .filter((d) => d.userId === req.user.id)
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  res.json({ deployments });
+app.get('/api/deployments', requireAuth, async (req, res, next) => {
+  try {
+    const db = await readDb();
+    const deployments = db.deployments
+      .filter((d) => d.userId === req.user.id)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json({ deployments });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post('/api/deployments', requireAuth, upload.single('sourceZip'), async (req, res, next) => {
@@ -159,51 +167,76 @@ app.post('/api/deployments', requireAuth, upload.single('sourceZip'), async (req
   }
 });
 
-app.get('/api/deployments/:id', requireAuth, async (req, res) => {
-  const db = await readDb();
-  const deployment = db.deployments.find((d) => d.id === req.params.id && d.userId === req.user.id);
-  if (!deployment) return res.status(404).json({ message: 'Deployment not found' });
-  res.json({ deployment });
+app.get('/api/deployments/:id', requireAuth, async (req, res, next) => {
+  try {
+    const db = await readDb();
+    const deployment = db.deployments.find((d) => d.id === req.params.id && d.userId === req.user.id);
+    if (!deployment) return res.status(404).json({ message: 'Deployment not found' });
+    res.json({ deployment });
+  } catch (error) {
+    next(error);
+  }
 });
 
-app.get('/api/deployments/:id/status', requireAuth, async (req, res) => {
-  const db = await readDb();
-  const deployment = db.deployments.find((d) => d.id === req.params.id && d.userId === req.user.id);
-  if (!deployment) return res.status(404).json({ message: 'Deployment not found' });
-  res.json({ status: statusPayload(deployment) });
+app.get('/api/deployments/:id/status', requireAuth, async (req, res, next) => {
+  try {
+    const db = await readDb();
+    const deployment = db.deployments.find((d) => d.id === req.params.id && d.userId === req.user.id);
+    if (!deployment) return res.status(404).json({ message: 'Deployment not found' });
+    res.json({ status: statusPayload(deployment) });
+  } catch (error) {
+    next(error);
+  }
 });
 
-app.get('/api/deployments/:id/logs', requireAuth, async (req, res) => {
-  const db = await readDb();
-  const deployment = db.deployments.find((d) => d.id === req.params.id && d.userId === req.user.id);
-  if (!deployment) return res.status(404).json({ message: 'Deployment not found' });
-  res.json({ deploymentId: req.params.id, lines: db.logs[req.params.id] || [] });
+app.get('/api/deployments/:id/logs', requireAuth, async (req, res, next) => {
+  try {
+    const db = await readDb();
+    const deployment = db.deployments.find((d) => d.id === req.params.id && d.userId === req.user.id);
+    if (!deployment) return res.status(404).json({ message: 'Deployment not found' });
+    res.json({ deploymentId: req.params.id, lines: db.logs[req.params.id] || [] });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.use('/host/:slug', async (req, res, next) => {
-  const db = await readDb();
-  const deployment = db.deployments.find((d) => d.slug === req.params.slug && d.status === 'live' && d.publicDir);
-  if (!deployment) return next();
+  try {
+    const db = await readDb();
+    const deployment = db.deployments.find((d) => d.slug === req.params.slug && d.status === 'live' && d.publicDir);
+    if (!deployment) return next();
 
-  const staticRoot = path.resolve(deployment.publicDir);
-  if (!staticRoot.startsWith(path.resolve(APPS_DIR))) return res.status(403).send('Invalid app path');
-  express.static(staticRoot)(req, res, (error) => {
-    if (error) return next(error);
-    res.sendFile(path.join(staticRoot, 'index.html'), (sendError) => {
-      if (sendError) next();
+    const staticRoot = path.resolve(deployment.publicDir);
+    if (!staticRoot.startsWith(path.resolve(APPS_DIR))) return res.status(403).send('Invalid app path');
+    express.static(staticRoot)(req, res, () => {
+      res.sendFile(path.join(staticRoot, 'index.html'), (sendError) => {
+        if (sendError) next();
+      });
     });
-  });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.use('/services/:slug', async (req, res, next) => {
-  const db = await readDb();
-  const deployment = db.deployments.find((d) => d.slug === req.params.slug && d.status === 'live' && d.backendPort);
-  if (!deployment) return next();
-  return createProxyMiddleware({
-    target: `http://127.0.0.1:${deployment.backendPort}`,
-    changeOrigin: true,
-    pathRewrite: { [`^/services/${req.params.slug}`]: '' },
-  })(req, res, next);
+  try {
+    const db = await readDb();
+    const deployment = db.deployments.find((d) => d.slug === req.params.slug && d.status === 'live' && d.backendPort);
+    if (!deployment) return next();
+    return createProxyMiddleware({
+      target: `http://127.0.0.1:${deployment.backendPort}`,
+      changeOrigin: true,
+      pathRewrite: { [`^/services/${req.params.slug}`]: '' },
+      on: {
+        error: (err, _req, _res) => {
+          console.error(`Proxy error for ${req.params.slug}:`, err.message);
+          next(err);
+        },
+      },
+    })(req, res, next);
+  } catch (error) {
+    next(error);
+  }
 });
 
 const serveFrontend = process.env.NODE_ENV === 'production' || process.env.SERVE_FRONTEND === 'true';
