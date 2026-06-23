@@ -38,6 +38,12 @@ http.interceptors.response.use(
     const message =
       error.response?.data?.message ||
       error.response?.data?.error ||
+      (error.response?.status === 500
+        ? 'Server error — ensure the API is running (npm run dev:full or npm run demo on EC2)'
+        : null) ||
+      (error.code === 'ERR_NETWORK' || !error.response
+        ? 'Cannot reach API server. Run npm run dev:full locally, or npm run demo on EC2.'
+        : null) ||
       error.message ||
       'Request failed';
     const enriched = new Error(message);

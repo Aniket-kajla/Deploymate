@@ -17,7 +17,7 @@ One-click deployment platform: connect a GitHub repository or upload a ZIP, conf
 
 - Node.js 18+
 - npm
-- Git (for repository-based deploys)
+- Git is **not required** for GitHub deploys (DeployMate downloads repo ZIPs over HTTPS)
 
 ### Install
 
@@ -107,6 +107,8 @@ Mock mode simulates auth, deployments, logs, and status without a backend.
 | `npm run dev` | Vite dev server (frontend) |
 | `npm run dev:api` | Express API server |
 | `npm run dev:full` | Both concurrently |
+| `npm run demo` | **EC2 / presentation mode** — build + single server on port 5000 |
+| `npm run start:prod` | Same as `demo` |
 | `npm run build` | Production frontend build → `dist/` |
 | `npm run preview` | Preview production build |
 | `npm run lint` | ESLint |
@@ -138,17 +140,63 @@ server/        Express API (auth, deployments, deploy runner, static hosting)
 public/        Static assets
 ```
 
-## Production deploy (frontend)
+## EC2 demo (recommended for presentations)
 
-The UI is a static SPA. Build and deploy `dist/` to Vercel, Netlify, or any static host:
+Use **one command** so you never hit “500 — API not running” during a demo:
 
 ```bash
-npm run build
+npm install
+# Edit .env — set PUBLIC_BASE_URL to your EC2 public IP:
+# PUBLIC_BASE_URL=http://YOUR_EC2_IP:5000
+npm run demo
 ```
 
-`vercel.json` and `public/_redirects` include SPA fallback rules.
+Open **http://YOUR_EC2_IP:5000** (allow port 5000 in the EC2 security group).
 
-The API (`server/`) should run on a Node host with Git and npm available for real deployments.
+Before your demo, verify GitHub is reachable from the server:
+
+```bash
+curl http://localhost:5000/api/health
+# github should be "reachable"
+```
+
+GitHub deploy test:
+
+```bash
+npm run test:git
+```
+
+Use a **public** repo such as `Aniket-kajla/Aniket-kajla-Portfolio` with branch `main`.
+
+### Keep it running after EC2 reboot (recommended for demos)
+
+Install PM2 once on the EC2 instance:
+
+```bash
+sudo npm install -g pm2
+npm install
+npm run pm2:start
+pm2 save
+sudo env PATH=$PATH:/usr/bin pm2 startup systemd -u $USER --hp $HOME
+```
+
+After this, DeployMate **starts automatically** when the EC2 instance boots. Your deployments and user accounts are stored in `server/data/db.json` and survive restarts.
+
+| Situation | What happens |
+|-----------|----------------|
+| EC2 reboot | PM2 restarts DeployMate automatically |
+| Shutdown + manual start | Run `npm run demo` or `pm2 restart deploymate` |
+| Previous live deploys | Still available at `/host/:slug` once the server is up |
+| GitHub deploy errors | Fixed in code — uses HTTPS ZIP, not `git clone` |
+| HTTP 500 on signup/deploy | Only if the API is not running — use `demo` or PM2 |
+
+**Local PC:** after shutdown, run `npm run dev:full` again (or `npm start`).
+
+## Production deploy (frontend)
+
+For local development, use `npm run dev:full`. For a single-server demo or EC2, use `npm run demo`.
+
+The API (`server/`) runs on Node with npm available for builds. GitHub repos are fetched via HTTPS ZIP download — no `git clone` needed.
 
 ## License
 

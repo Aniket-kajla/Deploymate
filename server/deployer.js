@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import unzipper from 'unzipper';
 import { APPS_DIR, BACKEND_PORT_START, PUBLIC_BASE_URL } from './config.js';
+import { fetchGithubRepo, parseGithubRepo } from './github.js';
 import { appendLog, patchDeployment, readDb } from './store.js';
 
 const runningProcesses = new Map();
@@ -59,84 +60,26 @@ async function copyUpload(uploadPath, appDir) {
   await fs.rm(uploadPath, { force: true });
 }
 
-function parseGithubRepo(repo) {
-  const raw = String(repo || '').trim();
-  if (!raw) return null;
+async function cloneRepo(repo, branch, appDir, deploymentId) {
+  const repoInput = String(repo || '').trim();
+  if (!repoInput) throw new Error('Repository URL is required');
 
-  const ssh = raw.match(/git@github\.com:([^/]+)\/([^/]+?)(?:\.git)?$/i);
-  if (ssh) return { owner: ssh[1], repo: ssh[2] };
-
-  const https = raw.match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
-  if (https) return { owner: https[1], repo: https[2] };
-
-  const short = raw.match(/^([^/\s]+)\/([^/\s]+?)(?:\.git)?$/);
-  if (short && !short[1].includes('.')) return { owner: short[1], repo: short[2] };
-
-  return null;
-}
-
-async function downloadGithubArchive(owner, repo, branch, appDir, deploymentId) {
-  const branchCandidates = [...new Set([(branch || 'main').trim(), 'main', 'master'].filter(Boolean))];
-  let lastError = null;
-
-  for (const tryBranch of branchCandidates) {
-    const zipUrl = `https://github.com/${owner}/${repo}/archive/refs/heads/${encodeURIComponent(tryBranch)}.zip`;
-    await appendLog(deploymentId, `Downloading ${owner}/${repo}@${tryBranch} from GitHub`);
-
-    try {
-      await fs.rm(appDir, { recursive: true, force: true });
-      await fs.mkdir(appDir, { recursive: true });
-
-      const response = await fetch(zipUrl, {
-        redirect: 'follow',
-        headers: { 'User-Agent': 'Deploymate/1.0 (+https://github.com/deploymate)' },
-      });
-
-      if (response.status === 404) {
-        await appendLog(deploymentId, `Branch "${tryBranch}" not found, trying next...`);
-        continue;
-      }
-      if (!response.ok) {
-        throw new Error(`GitHub download failed (HTTP ${response.status})`);
-      }
-
-      const tempZip = path.join(appDir, '_github-source.zip');
-      await fs.writeFile(tempZip, Buffer.from(await response.arrayBuffer()));
-      await createReadStream(tempZip)
-        .pipe(unzipper.Extract({ path: appDir }))
-        .promise();
-      await fs.rm(tempZip, { force: true });
-      await appendLog(deploymentId, `Downloaded ${owner}/${repo}@${tryBranch}`);
-      return;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-
-  const headUrl = `https://github.com/${owner}/${repo}/archive/HEAD.zip`;
-  await appendLog(deploymentId, `Trying default branch for ${owner}/${repo}`);
-  try {
-    await fs.rm(appDir, { recursive: true, force: true });
-    await fs.mkdir(appDir, { recursive: true });
-    const response = await fetch(headUrl, {
-      redirect: 'follow',
-      headers: { 'User-Agent': 'Deploymate/1.0 (+https://github.com/deploymate)' },
-    });
-    if (!response.ok) throw new Error(`GitHub download failed (HTTP ${response.status})`);
-    const tempZip = path.join(appDir, '_github-source.zip');
-    await fs.writeFile(tempZip, Buffer.from(await response.arrayBuffer()));
-    await createReadStream(tempZip)
-      .pipe(unzipper.Extract({ path: appDir }))
-      .promise();
-    await fs.rm(tempZip, { force: true });
-    await appendLog(deploymentId, `Downloaded ${owner}/${repo} (default branch)`);
+  const github = parseGithubRepo(repoInput);
+  if (github) {
+    await fetchGithubRepo(github.owner, github.repo, branch, appDir, (line) =>
+      appendLog(deploymentId, line)
+    );
     return;
-  } catch (error) {
-    throw lastError || error;
   }
-}
 
-async function cloneWithGit(repoUrl, branch, appDir, deploymentId) {
+  let repoUrl = repoInput;
+  if (!repoUrl.startsWith('http') && !repoUrl.startsWith('git@')) {
+    throw new Error('Only public GitHub repositories are supported. Use owner/repo or a github.com URL.');
+  }
+  repoUrl = repoUrl.replace(/\/+$/, '');
+  if (!repoUrl.endsWith('.git')) repoUrl += '.git';
+
+  await appendLog(deploymentId, `Cloning ${repoUrl}`);
   const branchCandidates = [...new Set([(branch || 'main').trim(), 'main', 'master'].filter(Boolean))];
   let lastError = null;
 
@@ -154,52 +97,14 @@ async function cloneWithGit(repoUrl, branch, appDir, deploymentId) {
         await appendLog(deploymentId, `Branch "${tryBranch}" not found, trying next...`);
         continue;
       }
-      throw error;
+      break;
     }
   }
 
-  await fs.rm(appDir, { recursive: true, force: true });
-  await fs.mkdir(appDir, { recursive: true });
-  await shellCommand(`git clone --depth 1 "${repoUrl}" .`, appDir);
-  await appendLog(deploymentId, 'Cloned repository default branch');
-}
-
-async function cloneRepo(repo, branch, appDir, deploymentId) {
-  let repoUrl = String(repo || '').trim();
-  if (!repoUrl) throw new Error('Repository URL is required');
-
-  const github = parseGithubRepo(repoUrl);
-  if (github) {
-    try {
-      await downloadGithubArchive(github.owner, github.repo, branch, appDir, deploymentId);
-      return;
-    } catch (zipError) {
-      await appendLog(deploymentId, `GitHub ZIP download failed: ${zipError.message}`);
-      await appendLog(deploymentId, 'Falling back to git clone...');
-    }
-  }
-
-  if (!repoUrl.startsWith('http') && !repoUrl.startsWith('git@')) {
-    repoUrl = `https://github.com/${repoUrl.replace(/^\/+|\/+$/g, '')}`;
-  }
-  repoUrl = repoUrl.replace(/\/+$/, '');
-  if (!repoUrl.endsWith('.git')) repoUrl += '.git';
-
-  await appendLog(deploymentId, `Cloning ${repoUrl}`);
-  try {
-    await cloneWithGit(repoUrl, branch, appDir, deploymentId);
-  } catch (error) {
-    const message = error.message || '';
-    if (/Repository not found/i.test(message) || /does not exist/i.test(message)) {
-      throw new Error('Repository not found. Use a public GitHub URL or owner/repository name.');
-    }
-    if (/Could not resolve host/i.test(message) || /unable to access/i.test(message)) {
-      throw new Error(
-        'Could not download from GitHub. Check that the repo is public and your internet connection is working.'
-      );
-    }
-    throw error;
-  }
+  throw new Error(
+    lastError?.message ||
+      'Could not clone repository. For GitHub repos use owner/repo format — DeployMate downloads them without git.'
+  );
 }
 
 async function readPackageJson(dir) {
