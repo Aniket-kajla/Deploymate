@@ -1,0 +1,21 @@
+{
+  "name": "deploymate-backend",
+  "version": "1.0.0",
+  "description": "Deploymate Express API server",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "dev": "node --env-file=.env index.js",
+    "start": "node --env-file=.env index.js",
+    "start:prod": "NODE_ENV=production SERVE_FRONTEND=true node --env-file=.env index.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "http-proxy-middleware": "^3.0.7",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.2.0",
+    "unzipper": "^0.12.3"
+  }
+}

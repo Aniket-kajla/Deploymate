@@ -3,8 +3,8 @@ module.exports = {
   apps: [
     {
       name: 'deploymate',
-      script: 'scripts/start-prod.js',
-      node_args: '--env-file=.env',
+      script: 'backend/index.js',
+      node_args: '--env-file=backend/.env',
       cwd: __dirname,
       autorestart: true,
       max_restarts: 20,
